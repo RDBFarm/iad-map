@@ -1238,7 +1238,16 @@ const AP_NAMES = {0:'KIAD',1:'KDCA',2:'KBWI',3:'KJYO',4:'KGAI',5:'KHEF',6:'KRMN'
 const popup = document.getElementById('dot-popup');
 let popupVisible = false;
 
+// A double-tap zooms; its first tap used to open (or replace) a card as well (11-30: "if I double
+// click to magnify the map it reverts to the three different paths"). A tap is acted on only once
+// no second tap has followed.
+let tapTimer = null;
+map.on('dblclick', () => { clearTimeout(tapTimer); tapTimer = null; });
 map.on('click', function(e) {
+  clearTimeout(tapTimer);
+  tapTimer = setTimeout(() => { tapTimer = null; onMapTap(e); }, 300);
+});
+function onMapTap(e) {
   if (playing) return;  // don't show popup while animating
 
   const clickPt = map.latLngToContainerPoint(e.latlng);
@@ -1258,7 +1267,7 @@ map.on('click', function(e) {
   if (!best) return;
 
   openRouteCard(best);
-});
+}
 
 // Hide popup on map drag or double-click
 map.on('dragstart dblclick', () => {
@@ -1983,7 +1992,7 @@ async function openRouteCard(p, labels) {
       (FARM_MODE ? row('Height above your ground', x.alt == null ? '—' : 'about ' + num(aglFt(x.alt, t)) + ' ft') : '') +
       whereRows(p[0], p[1]) +
       aircraftBlock(x, t, 'Aircraft') +
-      '<div class="note">The white line is its whole path ' + (VIEW_DAY ? 'that day' : 'in the last 24 hours') + '.</div>';
+      '<div class="note">The white line is this flight\'s whole path.</div>';
   };
   draw();
   card.hidden = false;
@@ -1995,7 +2004,8 @@ async function openRouteCard(p, labels) {
     document.getElementById('search-clear').style.display = 'block';
   }
   redraw();
-  showTracks([flight, hex, ...(labels || [])]);
+  // that flight only: an airframe flies several a day, and all of them were drawn (11-30)
+  showTracks([flight, hex, ...(labels || [])], {hex: hex.toLowerCase(), at: t, flight});
   const op = await operatorFor(flight);
   if (op && !card.hidden && body.querySelector('h4') && body.querySelector('h4').textContent.startsWith('✈ ' + (flight || hex.toUpperCase()))) {
     x.operator = op[0]; x.operator_radio = op[2]; draw();
@@ -2330,7 +2340,7 @@ function openNearCard(x) {
     document.getElementById('search-clear').style.display = 'block';
   }
   redraw();
-  showTracks([x.hex], {hex: x.hex, at: x.t, flight: x.flight});
+  showTracks([x.hex], {hex: x.hex.toLowerCase(), at: x.t, flight: x.flight});
 }
 if (FARM_MODE) document.getElementById('near-form').addEventListener('submit', runNear);
 
