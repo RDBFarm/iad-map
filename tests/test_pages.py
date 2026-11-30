@@ -153,8 +153,8 @@ class Pages(unittest.TestCase):
         pg.wait_for_function("trackLayer.getLayers().some(l => l.getTooltip && l.getTooltip())")
         self.assertFalse(pg.evaluate("document.getElementById('ev-card').hidden"), "a pass opens its card")
         self.assertIn("UAL1574", pg.inner_text("#ev-body h4"))
-        labels = pg.evaluate("trackLayer.getLayers().filter(l => l.getTooltip && l.getTooltip())"
-                             ".map(l => l.getTooltip().getContent())")
+        TIPS = "trackLayer.getLayers().filter(l => l.getTooltip && l.getTooltip()).map(l => l.getTooltip().getContent())"
+        labels = pg.evaluate(TIPS)
         self.assertEqual(len(labels), 2, labels)             # its own first and last heard, one flight
         self.assertTrue(all(x.startswith("UAL1574") for x in labels), labels)
         # a tap on the map while the card is open stays with that flight: the C172 crossing the farm
@@ -164,8 +164,32 @@ class Pages(unittest.TestCase):
         xy = pg.evaluate("(() => { const r = map.getContainer().getBoundingClientRect(), "
                          "p = map.latLngToContainerPoint(FARM_CENTER); return [r.left + p.x, r.top + p.y]; })()")
         pg.mouse.click(*xy)
-        pg.wait_for_timeout(300)
+        pg.wait_for_timeout(600)
         self.assertIn("UAL1574", pg.inner_text("#ev-body h4"))
+        # one of its dots opens its route card: that flight's path only, not UAL1348's and UAL2471's
+        # too (11-30, the same afternoon: the airframe's three flights came back)
+        pg.evaluate("openRouteCard(getPtsInRange(_curMin - _winMin, _curMin).filter(p => p[5] === 'UAL1574').pop())")
+        pg.wait_for_timeout(300)
+        pg.wait_for_function(TIPS + ".length > 0")
+        labels = pg.evaluate(TIPS)
+        self.assertEqual(len(labels), 2, labels)
+        self.assertTrue(all(x.startswith("UAL1574") for x in labels), labels)
+        # a double-tap only zooms; its first tap used to open (or replace) a card as well
+        pg.click("#ev-close")
+        pg.wait_for_timeout(300)
+        pg.evaluate("window._rc = 0; { const o = openRouteCard; openRouteCard = (...a) => { window._rc++; return o(...a); }; } 0")
+        dot = ("(() => { const r = map.getContainer().getBoundingClientRect(); "
+               "for (const p of getPtsInRange(_curMin - _winMin, _curMin).reverse()) { "
+               "const q = map.latLngToContainerPoint([p[0], p[1]]), x = r.left + q.x, y = r.top + q.y, "
+               "el = document.elementFromPoint(x, y); "
+               "if (el && map.getContainer().contains(el) && !el.closest('.leaflet-control-container')) return [x, y]; } })()")
+        xy = pg.evaluate(dot)
+        pg.mouse.dblclick(*xy)
+        pg.wait_for_timeout(800)
+        self.assertEqual(pg.evaluate("window._rc"), 0, "a double-tap opened a card")
+        pg.mouse.click(*pg.evaluate(dot))
+        pg.wait_for_timeout(600)
+        self.assertEqual(pg.evaluate("window._rc"), 1, "a single tap opens a card")
         self.assertEqual(errors, [])
         pg.close()
         # on a phone the panel covered the card: it steps aside, and the card leads back to the results
