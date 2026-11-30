@@ -93,6 +93,16 @@ def make_db(path=DB):
     for k in range(HOURS * 2):                     # every 30 minutes
         rows += leg_rows(f"a5{k:04x}", f"JBU{400 + k}", "A320", T0 + k * 1800, [
             (41.0, -79.5, 35000, 0), (41.0, -76.0, 35000, 1800)])
+    # one airframe, three flights (11-30: the near-the-farm search named UAL1574's low pass by the
+    # airframe's later flight, UAL2471, and drew UAL1348's path): only UAL1574 comes within a mile low
+    east = lambda mi: FARM[1] + mi / (69.172 * math.cos(math.radians(FARM[0])))
+    rows += leg_rows("a7beef", "UAL1348", "B737", T0 + 300, [
+        (FARM[0] + 0.1, east(6), 6000, 0), (FARM[0] - 0.1, east(6), 5000, 300)])
+    north = FARM[0] + 0.6 / 69.05                  # flown east, so no Dulles landing rule counts it
+    rows += leg_rows("a7beef", "UAL1574", "B737", T0 + 3600 + 300, [
+        (north, east(-8), 2000, 0), (north, east(8), 2000, 300)])
+    rows += leg_rows("a7beef", "UAL2471", "B737", T0 + 2 * 3600 + 300, [
+        (FARM[0] + 0.3, east(20), 9000, 0), (FARM[0] + 0.1, east(20), 8000, 300)])
     garbled = (IAD[0] - 0.1, IAD[1] - 0.8)        # ~40 statute miles west of Dulles
     rows += leg_rows("ae63f3", "BP02", "T38", T0 + 1200, [
         (garbled[0] - 0.3, garbled[1] + 0.3, 28000, 0), (garbled[0], garbled[1], 28000, 150)], category="A6")

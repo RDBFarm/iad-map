@@ -71,12 +71,13 @@ class FarmForecast(unittest.TestCase):
         with open(os.path.join(self.tmp, "fc", "state.json")) as f:
             st = json.load(f)
         # each hour: landing south (the arrivals come down the lane past the farm), 3 landings,
-        # 4 aircraft within 2 miles below 6,000 ft (those 3 and the Cessna at 1,100 ft), none above
-        self.assertEqual(st["hours"], {str(h): ["S", 3, 4, 0] for h in hours})
+        # 4 aircraft within 2 miles below 6,000 ft (those 3 and the Cessna at 1,100 ft), none above;
+        # the second hour also has UAL1574 passing east at 2,000 ft (the near-the-farm search's case)
+        self.assertEqual(st["hours"], {str(h): ["S", 3, 5 if i == 1 else 4, 0] for i, h in enumerate(hours)})
         self.assertEqual(st["wind"], {str(h): [180, 10] for h in hours})
         with open(os.path.join(F.WORK, "farm-model.json")) as f:
             m = json.load(f)
-        self.assertEqual(m["share"]["S"], round(12 / 9, 3))
+        self.assertEqual(m["share"]["S"], round(13 / 9, 3))
         self.assertFalse(m["ready"])
         self.assertEqual(net.calls, [], "winds were in the reports; not ready, so no forecast fetched")
         # nothing new: nothing written

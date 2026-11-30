@@ -135,6 +135,58 @@ class Pages(unittest.TestCase):
         self.assertEqual(errors, [])
         pg.close()
 
+    def test_near_the_farm_names_the_flight_and_draws_only_it(self):
+        # 11-30: one 737 flew UAL1348, UAL1574 and UAL2471 in a day; the search listed UAL1574's low pass as
+        # "UAL2471", a tap drew UAL1348's paths, no card opened, and a tap on the map opened another aircraft
+        pg, errors = self.open("live.html")
+        pg.evaluate("toggleNear()")
+        pg.fill("#near-mi", "1")
+        pg.fill("#near-hmin", "0")
+        pg.fill("#near-hmax", "2000")
+        pg.evaluate("runNear()")
+        pg.wait_for_function("document.getElementById('near-status').textContent.includes('within')")
+        found = pg.inner_text("#near-results")
+        self.assertIn("UAL1574", found)
+        self.assertNotIn("UAL2471", found)
+        self.assertNotIn("UAL1348", found)
+        pg.click("#near-results .search-result:has-text('UAL1574')")
+        pg.wait_for_function("trackLayer.getLayers().some(l => l.getTooltip && l.getTooltip())")
+        self.assertFalse(pg.evaluate("document.getElementById('ev-card').hidden"), "a pass opens its card")
+        self.assertIn("UAL1574", pg.inner_text("#ev-body h4"))
+        labels = pg.evaluate("trackLayer.getLayers().filter(l => l.getTooltip && l.getTooltip())"
+                             ".map(l => l.getTooltip().getContent())")
+        self.assertEqual(len(labels), 2, labels)             # its own first and last heard, one flight
+        self.assertTrue(all(x.startswith("UAL1574") for x in labels), labels)
+        # a tap on the map while the card is open stays with that flight: the C172 crossing the farm
+        # at the same time used to answer
+        pg.evaluate("map.setView(FARM_CENTER, 13, {animate: false})")
+        pg.wait_for_timeout(300)
+        xy = pg.evaluate("(() => { const r = map.getContainer().getBoundingClientRect(), "
+                         "p = map.latLngToContainerPoint(FARM_CENTER); return [r.left + p.x, r.top + p.y]; })()")
+        pg.mouse.click(*xy)
+        pg.wait_for_timeout(300)
+        self.assertIn("UAL1574", pg.inner_text("#ev-body h4"))
+        self.assertEqual(errors, [])
+        pg.close()
+        # on a phone the panel covered the card: it steps aside, and the card leads back to the results
+        pg, errors = self.open("live.html", width=390, height=844)
+        pg.evaluate("toggleNear()")
+        pg.fill("#near-mi", "1")
+        pg.fill("#near-hmax", "2000")
+        pg.evaluate("runNear()")
+        pg.wait_for_function("document.getElementById('near-status').textContent.includes('within')")
+        pg.click("#near-results .search-result:has-text('UAL1574')")
+        pg.wait_for_timeout(300)
+        self.assertTrue(pg.evaluate("document.getElementById('near-panel').hidden"))
+        self.assertFalse(pg.evaluate("document.getElementById('ev-card').hidden"))
+        pg.click("#near-back")
+        pg.wait_for_timeout(300)
+        self.assertFalse(pg.evaluate("document.getElementById('near-panel').hidden"))
+        self.assertTrue(pg.evaluate("document.getElementById('ev-card').hidden"))
+        self.assertIn("UAL1574", pg.inner_text("#near-results"), "the results are still there")
+        self.assertEqual(errors, [])
+        pg.close()
+
     def test_events_training_jets_hidden_and_hide_button_on_top(self):
         pg, errors = self.open("live.html")
         pg.wait_for_function("Object.keys(TYPE_DESC).length > 0")

@@ -578,6 +578,8 @@ function getDisplayType(code) {
 
 // ── Search / highlight state ──────────────────────────────────────────────
 let searchActive   = false;
+// The near-the-farm pass whose card is open: while it is, only that flight answers a tap (11-30)
+let NEAR_PICK = null;
 let highlightTypes = null;  // Set of raw type codes to highlight
 let highlightFlights = null; // Set of flight callsigns to highlight
 // What was typed in the search box. While it is set, the results and their
@@ -922,6 +924,7 @@ function stopPulse() {
 
 function clearSearch() {
   clearTracks();
+  NEAR_PICK = null;
   searchActive     = false;
   searchText       = '';
   highlightTypes   = null;
@@ -1228,7 +1231,7 @@ map.on('click', function(e) {
   const clickPt = map.latLngToContainerPoint(e.latlng);
   // while a search is on, only its aircraft answer a tap: the dimmed ones
   // around them kept opening the wrong flight (10-20)
-  const pts = getPtsInRange(_curMin - _winMin, _curMin).filter(p => !searchText || matchesSearch(p));
+  const pts = getPtsInRange(_curMin - _winMin, _curMin).filter(p => !(searchText || NEAR_PICK) || matchesSearch(p));
   if (!pts.length) return;
 
   // Find nearest point to click within 20px
@@ -1971,6 +1974,7 @@ async function openRouteCard(p, labels) {
   };
   draw();
   card.hidden = false;
+  NEAR_PICK = null;
   if (!searchText) {                          // a typed search keeps its own highlight
     searchActive = true;
     highlightTypes = new Set();
@@ -2088,7 +2092,20 @@ function trackFilesFor(isWanted) {
   return TRACK_LIST.filter(c => { const h = trackHour(c.name); return h + 3600 > lo - 3600 && h <= hi + 3600; });
 }
 function clearTracks() { trackRequest++; trackLayer.clearLayers(); }
-async function showTracks(labels) {
+// visit (near-the-farm search, 11-30): {hex, at, flight} draws only that
+// aircraft's flight around time `at` -- the stretch with no gap over 30 min and
+// no other callsign -- not every flight the airframe made that day.
+function visitPts(pts, v) {
+  if (!pts.length) return pts;
+  let k = 0;
+  pts.forEach((p, i) => { if (Math.abs(p[0] - v.at) < Math.abs(pts[k][0] - v.at)) k = i; });
+  const same = p => !v.flight || !p[4] || p[4] === v.flight;
+  let a = k, b = k;
+  while (a > 0 && pts[a][0] - pts[a - 1][0] <= 1800 && same(pts[a - 1])) a--;
+  while (b < pts.length - 1 && pts[b + 1][0] - pts[b][0] <= 1800 && same(pts[b + 1])) b++;
+  return pts.slice(a, b + 1);
+}
+async function showTracks(labels, visit) {
   const want = new Set(labels.filter(Boolean).map(l => String(l).toUpperCase()));
   const req = ++trackRequest;
   trackLayer.clearLayers();
@@ -2108,14 +2125,20 @@ async function showTracks(labels) {
       Object.entries(f.ac).forEach(([hex, [flight, type, pts]]) => {
         if (!isWanted(flight, hex)) return;
         const t = byHex[hex] = byHex[hex] || {flight, pts: []};
-        pts.forEach(p => t.pts.push([f.start + p[0], p[1], p[2], p[3]]));
+        pts.forEach(p => t.pts.push([f.start + p[0], p[1], p[2], p[3], flight || '']));
       });
     });
+    if (visit) {
+      const t = byHex[visit.hex];
+      Object.keys(byHex).forEach(h => { if (h !== visit.hex) delete byHex[h]; });
+      if (t) { t.pts.sort((a, b) => a[0] - b[0]); t.pts = visitPts(t.pts, visit); t.flight = visit.flight || t.flight; }
+    }
     return byHex;
   };
   // the files around the aircraft's map points; one more on either side
   // while a path reaches the edge of what was fetched
-  let names = trackFilesFor(isWanted), byHex = {};
+  let names = visit ? TRACK_LIST.filter(c => Math.abs(trackHour(c.name) + 1800 - visit.at) <= 5400) : trackFilesFor(isWanted),
+      byHex = {};
   for (let step = 0; step < TRACK_LIST.length; step++) {
     try { await loadTrackFiles(names); } catch (e) { return; }
     if (req !== trackRequest) return;          // another selection since
@@ -2142,7 +2165,9 @@ async function showTracks(labels) {
     });
     segs.filter(sg => sg.length > 1).forEach(sg => {
       L.polyline(sg, {color: '#000', weight: 5, opacity: 0.55, interactive: false}).addTo(trackLayer);
-      L.polyline(sg, {color: '#fff', weight: 2.5, opacity: 0.95, interactive: false}).addTo(trackLayer);
+      // a tap on the line stays on this aircraft; before, it fell through to whichever dot was
+      // nearest, often another aircraft's (11-30)
+      L.polyline(sg, {color: '#fff', weight: 2.5, opacity: 0.95}).on('click', e => L.DomEvent.stop(e)).addTo(trackLayer);
     });
     const first = t.pts[0], last = t.pts[t.pts.length - 1];
     const lab = (p, what) => `${what} ${FMT_TIME.format(new Date(p[0] * 1000)).replace(/^0/, '')}, ${num(p[3])} ft`;
@@ -2206,10 +2231,11 @@ async function runNear(ev) {
     const f = trackCache[n] && trackCache[n].data;
     if (!f) return;
     Object.entries(f.ac).forEach(([hex, [flight, type, pts]]) => {
-      const a = byHex[hex] = byHex[hex] || {flight, type, pts: []};
-      if (flight) a.flight = flight;
+      // each point keeps the callsign of its hour: one airframe flies several flights a day, and
+      // naming a pass by the last one called UAL1574's pass "UAL2471" (11-30)
+      const a = byHex[hex] = byHex[hex] || {type, pts: []};
       if (type) a.type = type;
-      pts.forEach(p => a.pts.push([f.start + p[0], p[1], p[2], p[3]]));
+      pts.forEach(p => a.pts.push([f.start + p[0], p[1], p[2], p[3], flight || '']));
     });
   });
   const hits = [];
@@ -2229,13 +2255,20 @@ async function runNear(ev) {
       const t = A[0] + u * (B[0] - A[0]), alt = A[3] == null ? null : A[3] + u * ((B[3] == null ? A[3] : B[3]) - A[3]);
       const h = aglFt(alt, t);
       if (d <= mi && t >= t0 && t <= t1 && h != null && h >= hmin && h <= hmax) {
-        if (pass && t - pass.last > 600) flush();
-        if (!pass) pass = {hex, flight: a.flight, type: a.type, d, t, h, alt, last: t};
-        else if (d < pass.d) Object.assign(pass, {d, t, h, alt});
+        const cs = (u < 0.5 ? A[4] || B[4] : B[4] || A[4]) || '';
+        if (pass && (t - pass.last > 600 || (cs && pass.flight && cs !== pass.flight))) flush();
+        if (!pass) pass = {hex, flight: cs, type: a.type, d, t, h, alt, last: t};
+        else if (d < pass.d) Object.assign(pass, {d, t, h, alt, flight: cs || pass.flight});
         pass.last = t;
       }
     }
     flush();
+    // a pass heard without a callsign takes the one its aircraft used within 30 minutes of it
+    hits.filter(x => x.hex === hex && !x.flight).forEach(x => {
+      let best = null;
+      a.pts.forEach(p => { if (p[4] && Math.abs(p[0] - x.t) <= 1800 && (!best || Math.abs(p[0] - x.t) < Math.abs(best[0] - x.t))) best = p; });
+      if (best) x.flight = best[4];
+    });
   });
   hits.sort((x, y) => x.t - y.t);
   status.textContent = hits.length + ' aircraft pass' + (hits.length === 1 ? '' : 'es') + ' within ' + mi +
@@ -2249,15 +2282,42 @@ async function runNear(ev) {
     r.innerHTML = `<span><span class="sr-flight">${esc(who)}</span><span class="sr-type"> · ${esc(x.type || '?')} · ${num(x.d, 1)} mi · ${num(x.h)} ft</span></span>
       <span class="sr-time">${esc(FMT_TIME.format(new Date(x.t * 1000)).replace(/^0/, '') + ' ' + FMT_DAY.format(new Date(x.t * 1000)))}</span>`;
     r.onclick = () => {
-      if (playing) togglePlay();
-      _curMin = Math.max(0, Math.min(SPAN, (x.t - META.start) / 60 + 1)); redraw();
-      searchActive = true; highlightTypes = new Set(); highlightFlights = new Set([who]);
-      document.getElementById('search-clear').style.display = 'block';
-      showTracks([who, x.hex]);
+      [...out.children].forEach(c => c.classList.remove('active'));
+      r.classList.add('active');
+      openNearCard(x);
     };
     out.appendChild(r);
   });
   if (hits.length > 300) out.insertAdjacentHTML('beforeend', '<div class="note">Showing the first 300; narrow the search to see the rest.</div>');
+}
+// A pass's own card (11-30: tapping a result used to draw every flight its airframe made that
+// day under another flight's name, open no card, and let a tap on the map pick any aircraft)
+function openNearCard(x) {
+  if (playing) togglePlay();
+  _curMin = Math.max(0, Math.min(SPAN, (x.t - META.start) / 60 + 1));
+  const who = x.flight || x.hex.toUpperCase();
+  const info = {flight: x.flight, hex: x.hex, type: x.type, type_name: TYPE_NAMES[x.type], alt: x.alt == null ? null : Math.round(x.alt)};
+  const card = document.getElementById('ev-card'), body = document.getElementById('ev-body');
+  // the panel and the card overlap below ~1,060 px (on a phone the panel covered the card): the panel
+  // steps aside, keeping its results, and the card offers the way back
+  const panel = document.getElementById('near-panel'), aside = innerWidth < 1060;
+  if (aside) panel.hidden = true;
+  body.innerHTML = `<h4>✈ ${esc(who)}${starName(x.hex) ? ' &nbsp;' + esc(starName(x.hex)) : ''}</h4>` +
+    (aside ? '<div class="ev-actions"><button class="btn" id="near-back">← Back to the results</button></div>' : '') +
+    row('Closest to the farm', when(x.t)) +
+    row('Distance', num(x.d, 2) + ' mi from the farm centre') +
+    row('Height above your ground', 'about ' + num(x.h) + ' ft') +
+    aircraftBlock(info, x.t, 'Aircraft') +
+    '<div class="note">The white line is this flight\'s path.</div>';
+  card.hidden = false;
+  if (aside) document.getElementById('near-back').onclick = () => { closeEventCard(); panel.hidden = false; };
+  NEAR_PICK = x;
+  if (!searchText) {
+    searchActive = true; highlightTypes = new Set(); highlightFlights = new Set([who, x.hex.toUpperCase()]);
+    document.getElementById('search-clear').style.display = 'block';
+  }
+  redraw();
+  showTracks([x.hex], {hex: x.hex, at: x.t, flight: x.flight});
 }
 if (FARM_MODE) document.getElementById('near-form').addEventListener('submit', runNear);
 
