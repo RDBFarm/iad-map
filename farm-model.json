@@ -76,9 +76,9 @@
  "now": {
   "flow": "N",
   "south": 0,
-  "north": 27,
-  "landings": 27,
-  "at": 1796502605
+  "north": 26,
+  "landings": 26,
+  "at": 1796503505
  },
  "score": {
   "days": 28,
