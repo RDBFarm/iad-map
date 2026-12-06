@@ -1,0 +1,189 @@
+{
+ "version": 1,
+ "near_mi": 2.0,
+ "below_ft": 6000,
+ "axis_deg": 181,
+ "share": {
+  "S": 0.752,
+  "N": 0.02
+ },
+ "p_south": [
+  {
+   "from_kt": null,
+   "to_kt": 0,
+   "p": 0.03,
+   "hours": 687
+  },
+  {
+   "from_kt": 0,
+   "to_kt": 2,
+   "p": 0.26,
+   "hours": 451
+  },
+  {
+   "from_kt": 2,
+   "to_kt": 4,
+   "p": 0.74,
+   "hours": 131
+  },
+  {
+   "from_kt": 4,
+   "to_kt": null,
+   "p": 0.95,
+   "hours": 244
+  }
+ ],
+ "above_per_hour": {
+  "S": 6.9,
+  "N": 7.5
+ },
+ "hours": {
+  "counted": 1727,
+  "south": 469,
+  "north": 1046,
+  "mixed": 55,
+  "unclear": 157,
+  "with_wind": 1725
+ },
+ "ready": true,
+ "first": "2026-09-25",
+ "last": "2026-12-06",
+ "check": {
+  "note": "the rule on the same weeks with the winds that blew, not forecasts",
+  "hourly_corr": 0.81,
+  "block_corr": 0.88,
+  "blocks": 283,
+  "quiet_blocks": {
+   "n": 131,
+   "median": 1,
+   "max": 118
+  },
+  "busy_blocks": {
+   "n": 66,
+   "median": 98.5,
+   "min": 2
+  }
+ },
+ "source": "pi/farmcast.py on the farm's receiver: its recorded paths and KIAD METARs",
+ "keep": {
+  "hours": 12,
+  "to_south_kt": 4,
+  "fresh_s": 7200,
+  "quiet_h": 8,
+  "restart_hour": 5,
+  "look_h": 4
+ },
+ "now": {
+  "flow": "S",
+  "south": 11,
+  "north": 0,
+  "landings": 11,
+  "at": 1796579103
+ },
+ "score": {
+  "days": 28,
+  "forecasts": 29,
+  "by_lead": [
+   {
+    "lead": 0,
+    "blocks": 84,
+    "median_err": 5.7,
+    "median_actual": 3.0,
+    "median_forecast": 7.6
+   },
+   {
+    "lead": 1,
+    "blocks": 109,
+    "median_err": 6.8,
+    "median_actual": 2,
+    "median_forecast": 9.1
+   },
+   {
+    "lead": 2,
+    "blocks": 105,
+    "median_err": 6.2,
+    "median_actual": 2,
+    "median_forecast": 8.8
+   },
+   {
+    "lead": 3,
+    "blocks": 101,
+    "median_err": 6.4,
+    "median_actual": 2,
+    "median_forecast": 8.3
+   },
+   {
+    "lead": 4,
+    "blocks": 97,
+    "median_err": 6.5,
+    "median_actual": 2,
+    "median_forecast": 9.0
+   },
+   {
+    "lead": 5,
+    "blocks": 93,
+    "median_err": 6.0,
+    "median_actual": 2,
+    "median_forecast": 7.4
+   },
+   {
+    "lead": 6,
+    "blocks": 89,
+    "median_err": 6.3,
+    "median_actual": 2,
+    "median_forecast": 7.0
+   }
+  ],
+  "direction": [
+   {
+    "lead": 0,
+    "hours": 268,
+    "right": 0.884,
+    "said_south": 0.371,
+    "was_south": 0.336
+   },
+   {
+    "lead": 1,
+    "hours": 298,
+    "right": 0.846,
+    "said_south": 0.424,
+    "was_south": 0.376
+   },
+   {
+    "lead": 2,
+    "hours": 276,
+    "right": 0.815,
+    "said_south": 0.392,
+    "was_south": 0.406
+   },
+   {
+    "lead": 3,
+    "hours": 255,
+    "right": 0.78,
+    "said_south": 0.379,
+    "was_south": 0.439
+   },
+   {
+    "lead": 4,
+    "hours": 236,
+    "right": 0.712,
+    "said_south": 0.442,
+    "was_south": 0.475
+   },
+   {
+    "lead": 5,
+    "hours": 216,
+    "right": 0.597,
+    "said_south": 0.349,
+    "was_south": 0.519
+   },
+   {
+    "lead": 6,
+    "hours": 197,
+    "right": 0.426,
+    "said_south": 0.395,
+    "was_south": 0.563
+   }
+  ]
+ }
+}
