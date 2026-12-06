@@ -75,10 +75,10 @@
  },
  "now": {
   "flow": "S",
-  "south": 11,
+  "south": 8,
   "north": 0,
-  "landings": 11,
-  "at": 1796579103
+  "landings": 8,
+  "at": 1796580003
  },
  "score": {
   "days": 28,
