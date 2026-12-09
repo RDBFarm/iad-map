@@ -1,0 +1,21 @@
+{
+ "title": "\ud83d\udea8 7600 AA8322 BE35 \u2014 radio failure",
+ "body": "@RDBFarm \u2014 heard by the farm receiver at 2026-12-09 14:14:07 UTC.\n\n- **Squawk:** 7600 (radio failure)\n- **Flight:** AA8322\n- **Aircraft:** registration N777BA, type BE35 (BEECH 35 Bonanza), ICAO AA8322\n- **Position:** not reported\n- **Altitude:** 1,775 ft; **speed** 169 kt; **track** 193\u00b0\n\n[ADS-B Exchange](https://globe.adsbexchange.com/?icao=aa8322) \u00b7 [Farm receiver (farm network only)](http://192.168.1.190/tar1090/?icao=aa8322) \u00b7 [Live map](https://rdbfarm.github.io/iad-map/live.html)\n\n_Automatic alert from `pi/alerts.py`. A squawk can be set by mistake and corrected within seconds; this confirms only that the code was seen on 3 reads in a row._",
+ "event": {
+  "t": 1796825647,
+  "utc": "2026-12-09 14:14:07",
+  "hex": "aa8322",
+  "flight": "",
+  "type": "BE35",
+  "code": "7600",
+  "emergency": null,
+  "squawk": "7600",
+  "lat": null,
+  "lon": null,
+  "alt": 1775,
+  "gs": 168.6,
+  "track": 193.38,
+  "mlat": 0,
+  "pushed": true
+ }
+}
