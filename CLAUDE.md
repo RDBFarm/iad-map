@@ -18,7 +18,7 @@ days of each, the day files `d/`, both history heat maps, `busy.json`,
 `farm-model.json`), `iad-map-aircraft-db.timer` (monthly type lookup),
 `iad-map-netcheck.timer` (every 5 min, from 10-22: name lookups, diagnosis,
 self-renewal; "Lookup outage" below). `live.json` `meta.pi_version` says what is
-installed. **Installed 11-20 (~10:32 AM EST; first upload wholly on it 10:46 AM): feedaa1** — the kept forecasts carry the chance of landing south and `score.direction` scores it (#125; empty until the 11-21 morning forecast; the 10:30 run straddled the install and reported feedaa1 on the old code). Before it **5d56b9d (11-12, first upload 12:30 PM EST)** — the farm
+installed. **Installed 12-12 (first upload on it 11:46 AM EST): bbd10cc** — the ensemble chance (#141, §4 Farm forecast); its first `ens`: both models, 82 runs every hour, 152 hours ahead (e.g. Wed 11 AM 4% south, Fri 11 AM 9%, where the page then showed N 68–79% and 50/50); `score.ensemble` empty until mornings are scored. Before it **feedaa1 (11-20 ~10:32 AM EST; first upload wholly on it 10:46 AM)** — the kept forecasts carry the chance of landing south and `score.direction` scores it (#125; empty until the 11-21 morning forecast; the 10:30 run straddled the install and reported feedaa1 on the old code). Before it **5d56b9d (11-12, first upload 12:30 PM EST)** — the farm
 forecast keeps the way Dulles is landing, overnight too, with the 5 AM rule (#115,
 #116, §4 Farm forecast); its first `now`: south, 25 of 25 landings. Before it
 9470b59 (10-27 ~1 PM EDT) — altitudes below −500 ft are
@@ -50,7 +50,7 @@ is fixed, add the test that would have caught it.**
 test); repo 363 MB compressed with the 30-day window.
 
 **Still open** (not ranked; nothing is blocking):
-- **Ensemble chance (12-12, §4 Farm forecast): built and merged; on the Pi only after an installer run.** Check `farm-model.json` `ens` appears (models both listed) and, after ~4 mornings, `score.ensemble` by lead; the page switches day by day and drops days under 60% on its own.
+- **Ensemble chance (12-12, §4 Farm forecast): installed 12-12 (bbd10cc), first `ens` 11:46 AM EST with 82 runs.** Check `farm-model.json` `ens` appears (models both listed) and, after ~4 mornings, `score.ensemble` by lead; the page switches day by day and drops days under 60% on its own.
 - **The arrival/take-off rule.** 69% of KIAD take-offs keep their climb in the
   *arrival* files (1,545 of 2,227 over 5 real days; 4.7% of live-map points):
   39% are first heard above 500 ft so the climb rule never starts, and
