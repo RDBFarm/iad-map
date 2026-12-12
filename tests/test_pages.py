@@ -330,9 +330,11 @@ class Pages(unittest.TestCase):
             rows = pg.query_selector_all("#fc-blocks tr")
             self.assertEqual(len(rows), 7)
             cell = lambda r, b: rows[r].query_selector_all("td")[b + 1].inner_text()
-            south, north = cell(1, 2), cell(5, 2)          # tomorrow's afternoon, and five days on
-            self.assertGreater(int(south), 40)      # just the number; the hour taps give the wind
-            self.assertLess(int(north), 10)
+            south, north = cell(1, 2).split(), cell(5, 2).split()   # tomorrow's afternoon, and five days on
+            self.assertGreater(int(south[0]), 40)      # the number, then how sure (12-12); the hour taps give the wind
+            self.assertLess(int(north[0]), 10)
+            self.assertEqual(south[1], "S")
+            self.assertEqual(north[1], "N")
             self.assertLessEqual(pg.evaluate("document.documentElement.scrollWidth"), width)
             rows[2].click()
             self.assertIn("planes", pg.inner_text("#fc-day-title"))
@@ -382,6 +384,49 @@ class Pages(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertIn(f"{round(seed['share']['S'] * 100)}% of its arrivals", pg.evaluate("document.getElementById('fc-about').textContent"))
         self.assertIn("The Pi is counting its own numbers (3 of 336 hours so far)", pg.inner_text("#fc-record"))
+        pg.close()
+
+    def test_farm_forecast_says_how_sure_it_is(self):
+        # owner, 12-12: "show your confidence level -- much like a weather forecast ... Either the planes are flying
+        # north or south, but from there you are suggesting how strongly you feel the likelihood is". Hours kept the way
+        # Dulles is landing now say how often that came true that many hours ahead; hours left to the wind are pulled
+        # towards 50/50 as far as the Pi's record of its own forecasts says (here: right half the time 6 days ahead).
+        with open(os.path.join(F.ROOT, "farm-model.json")) as f:
+            seed = json.load(f)
+        tz = ZoneInfo("America/New_York")
+        day = datetime.date(2026, 12, 9)                  # pinned: no clock change within the week
+        noon = int(datetime.datetime.combine(day, datetime.time(12), tz).timestamp())
+        hrs = [noon - 12 * 3600 + 3600 * i for i in range(8 * 24)]
+        south = json.dumps({"hourly": {"time": hrs, "wind_speed_10m": [10] * len(hrs), "wind_direction_10m": [180] * len(hrs)}})
+        pi = dict(seed, ready=True, source="pi/farmcast.py", keep={"hours": 12, "to_south_kt": 4, "fresh_s": 7200},
+                  now={"flow": "N", "south": 0, "north": 20, "landings": 20, "at": noon - 300},
+                  score={"days": 28, "forecasts": 29, "by_lead": [], "direction": [
+                      {"lead": l, "hours": 300, "right": r, "said_south": 0.4, "was_south": 0.4}
+                      for l, r in enumerate([0.84, 0.82, 0.83, 0.82, 0.78, 0.67, 0.5])]})
+        pg, errors = self.open("busy.html", data=self.site_url + "no-such-branch/",
+                               fulfil={"farm-model.json?t=": json.dumps(pi), "api.open-meteo.com": south}, clock=noon + 60)
+        self.assertEqual(errors, [])
+        ps = {t: (p, k, s) for t, p, k, s in pg.evaluate("FCDAYS.flatMap(d => d.hours.filter(Boolean).map(x => [x.t, x.p, x.kept, x.ps]))")}
+        # a wind from the south at 10 kt clearly favours landing south, so even the kept hours turn south (11-12 rule)
+        self.assertEqual(ps[noon + 3600][:2], (1, "N"))
+        self.assertAlmostEqual(ps[noon + 3600][2], 0.939, places=9, msg="1 PM starts 2 h 5 min after \"now\": KEEP_RIGHT[2], rounded up")
+        wind_p = [b["p"] for b in seed["p_south"] if b["from_kt"] == 4][0]
+        bins = [b for b in seed["p_south"] if b["p"] is not None and b["hours"]]
+        w = sum(b["hours"] * max(b["p"], 1 - b["p"]) for b in bins) / sum(b["hours"] for b in bins)
+        for lead, right in ((1, 0.82), (5, 0.67), (6, 0.5)):
+            t = int(datetime.datetime.combine(day + datetime.timedelta(days=lead), datetime.time(15), tz).timestamp())
+            self.assertIsNone(ps[t][1])
+            want = 0.5 + (wind_p - 0.5) * max(0, min(1, (right - 0.5) / (w - 0.5)))
+            self.assertAlmostEqual(ps[t][2], want, places=9, msg=f"{lead} days ahead")
+        rows = pg.query_selector_all("#fc-blocks tr")
+        cell = lambda r, b: rows[r].query_selector_all("td")[b + 1].inner_text().split("\n")
+        self.assertRegex(cell(1, 2)[1], r"^S \d\d%$")                   # tomorrow afternoon: south, and how sure
+        self.assertEqual(cell(6, 2)[1], "50/50", "six days ahead the record says it can't tell")
+        self.assertIn("Dulles landing south, ", pg.evaluate("fcText(1, 15)"))
+        self.assertIn("can't tell which way Dulles will be landing (50/50)", pg.evaluate("fcText(6, 15)"))
+        self.assertIn("% sure", pg.evaluate("fcText(0, 13)"))
+        self.assertIn("6 days 50%", pg.evaluate("document.getElementById('fc-about').textContent"))
+        self.assertLessEqual(pg.evaluate("document.documentElement.scrollWidth"), 1280)
         pg.close()
 
     def test_farm_forecast_falls_back_to_the_weather_service(self):
@@ -588,13 +633,13 @@ class Pages(unittest.TestCase):
         self.assertEqual(pg.evaluate("quarter(0)"), "12:00 AM")
         # today's first block has already started: its chip says from when it counts
         partial = pg.evaluate("FCDAYS[0].hours.findIndex(Boolean) % 6 !== 0")
-        chip = pg.evaluate("(document.querySelector('#fc-blocks .chip small') || {}).textContent || ''")
+        chip = pg.evaluate("(document.querySelector('#fc-blocks .chip small:not(.sure)') || {}).textContent || ''")
         self.assertEqual(bool(chip), partial, chip)
         if partial:
             self.assertRegex(chip, r"^from \d+[ap]$")
         # and only that one: a block cut short at the end (the last day, an hour short in the week the
         # clocks go back, 10-27) starts on time and says nothing
-        self.assertEqual(pg.evaluate("document.querySelectorAll('#fc-blocks .chip small').length"), int(partial))
+        self.assertEqual(pg.evaluate("document.querySelectorAll('#fc-blocks .chip small:not(.sure)').length"), int(partial))
         pg.close()
         # the same in the week the clocks go back, whenever the test runs: Monday 2026-10-26
         start = int(datetime.datetime(2026, 10, 26, tzinfo=tz).timestamp())
@@ -602,7 +647,7 @@ class Pages(unittest.TestCase):
         om = json.dumps({"hourly": {"time": times, "wind_speed_10m": [10] * len(times), "wind_direction_10m": [180] * len(times)}})
         pg, errors = self.open("busy.html", data=self.site_url + "no-such-branch/", fulfil={"api.open-meteo.com": om},
                                clock=start + 9 * 3600 + 1800)    # 9:30 AM that Monday
-        self.assertEqual(pg.evaluate("[...document.querySelectorAll('#fc-blocks .chip small')].map(e => e.textContent)"),
+        self.assertEqual(pg.evaluate("[...document.querySelectorAll('#fc-blocks .chip small:not(.sure)')].map(e => e.textContent)"),
                          ["from 9a"], "today's morning block only, not Sunday's evening (the 25-hour day leaves the last day an hour short)")
         self.assertEqual(pg.get_attribute("[data-kind=a]", "aria-pressed"), "true")
         self.assertEqual(errors, [])

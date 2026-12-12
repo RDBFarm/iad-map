@@ -61,7 +61,7 @@
     table.busiest th:first-child, table.busiest td:first-child { text-align:left; }
   }
   table.fc th small, table.fc td small { display:block; font-weight:400; color:#99a; font-size:0.7rem; }
-  .chip small { color:inherit; opacity:0.85; }
+  table.fc .chip small { color:inherit; opacity:0.9; }   /* the chip's own text colour (dark on bright), not the grey */
   table.fc td { text-align:center; padding:3px; }
   table.fc td:first-child { text-align:left; padding-left:4px; }
   .chip { display:block; border-radius:6px; padding:4px 2px; font-variant-numeric:tabular-nums; font-weight:600; }
@@ -103,6 +103,7 @@
       <thead><tr><th></th><th>Night<small>12–6a</small></th><th>Morning<small>6a–12p</small></th><th>Afternoon<small>12–6p</small></th><th>Evening<small>6p–12a</small></th></tr></thead>
       <tbody id="fc-blocks"></tbody>
     </table></div>
+    <div class="note" id="fc-sure" style="margin-top:6px">S 80% = 80% sure Dulles will be landing to the south, so planes come in over the farm; N = landing to the north, so they don't come this way. 50/50 = can't tell yet.</div>
     <div class="note" id="fc-record" style="margin-top:6px"></div>
     <h3>Hour by hour</h3>
     <div class="note">Brighter is more planes. Tap a day to chart it.</div>
@@ -494,11 +495,50 @@ function pSouthAt(t, dir, kt, now, windAt) {
   const x = favours(dir, kt);
   return x ? (x === 'S' ? 1 : 0) : (f === 'S' ? 1 : 0);
 }
+// How sure the forecast is of the way Dulles will be landing (owner, 12-12: "show your confidence level -- much
+// like a weather forecast ... Either the planes are flying north or south, but from there you are suggesting how
+// strongly you feel the likelihood is"). Measured, not guessed:
+// - an hour kept the way Dulles is landing now: the share of such calls that came true, by hours ahead
+//   (tools/flow_rules.py confidence, 61 days Oct 13 - Dec 12, the winds that blew)
+// - an hour left to the wind: the wind's own odds (MODEL.p_south), pulled towards 50% by how far ahead it is, so
+//   that on average they match how often the Pi's kept morning forecasts were right that many days ahead
+//   (MODEL.score.direction); with no record yet, the wind's odds as they are.
+const KEEP_RIGHT = [0.963, 0.953, 0.939, 0.929, 0.918, 0.905, 0.9, 0.892, 0.887, 0.882, 0.878, 0.877];
+function leadShrink() {
+  const dir = MODEL.score && MODEL.score.direction, bins = MODEL.p_south.filter(b => b.p != null && b.hours);
+  const n = bins.reduce((a, b) => a + b.hours, 0);
+  const w = n ? bins.reduce((a, b) => a + b.hours * Math.max(b.p, 1 - b.p), 0) / n : 1;   // right with the winds that blew
+  const rows = dir ? dir.filter(x => x.hours >= 24) : [];
+  // a day further out is never surer than a nearer one (the record is noisy: 82% a day ahead, 83% two)
+  return lead => {
+    const r = rows.filter(x => x.lead <= lead);
+    if (!r.length && !rows.length) return 1;
+    const right = Math.min(...(r.length ? r : rows.slice(0, 1)).map(x => x.right));
+    return w > 0.5 ? Math.max(0, Math.min(1, (right - 0.5) / (w - 0.5))) : 1;
+  };
+}
+// the chance Dulles lands south in hour t, as sure as the record allows
+function sureSouth(t, p, kept, lead, shrink) {
+  if (kept) {
+    const k = Math.min(KEEP_RIGHT.length, Math.max(1, Math.ceil((t - MODEL.now.at) / 3600 + 1)));
+    return p >= 0.5 ? KEEP_RIGHT[k - 1] : 1 - KEEP_RIGHT[k - 1];
+  }
+  // never surer than the surest call measured (an hour ahead, kept): a wind bin from a few hours can read 100%
+  const cap = KEEP_RIGHT[0];
+  return Math.max(1 - cap, Math.min(cap, 0.5 + (p - 0.5) * shrink(lead)));
+}
+// "S 80%": landing south, 80% sure; "50/50" when it can't tell
+function sureLabel(ps, long) {
+  const c = Math.round(Math.max(ps, 1 - ps) * 100);
+  if (c <= 50) return long ? "can't tell which way Dulles will be landing (50/50)" : '50/50';
+  const way = ps > 0.5 ? 'south' : 'north';
+  return long ? `Dulles landing ${way}, ${c}% sure` : `${way[0].toUpperCase()} ${c}%`;
+}
 function buildForecast(om) {
   const hr = om.hourly, now = Date.now() / 1000, usual = usualLandings(), days = [], winds = new Map();
   hr.time.forEach((t, i) => { if (hr.wind_direction_10m[i] != null && hr.wind_speed_10m[i] != null)
     winds.set(t, [hr.wind_direction_10m[i], hr.wind_speed_10m[i]]); });
-  const windAt = t => winds.get(t);
+  const windAt = t => winds.get(t), shrink = leadShrink(), today = Date.parse(et(now).date);
   hr.time.forEach((t, i) => {
     const e = et(t);
     let d = days.find(x => x.date === e.date);
@@ -507,7 +547,9 @@ function buildForecast(om) {
     if (t + 3600 <= now || dir == null || kt == null || !usual) return;
     const p = pSouthAt(t, dir, kt, now, windAt), exp = usual[e.wd][e.hour] * (p * MODEL.share.S + (1 - p) * MODEL.share.N);
     const prev = d.hours[e.hour];          // the hour that happens twice when the clocks go back
-    d.hours[e.hour] = prev ? {...prev, exp: prev.exp + exp} : {t, exp, p, dir, kt, kept: keptFlow(t, now, windAt)};
+    const kept = keptFlow(t, now, windAt), lead = Math.round((Date.parse(e.date) - today) / 864e5);
+    d.hours[e.hour] = prev ? {...prev, exp: prev.exp + exp} : {t, exp, p, dir, kt, kept, w: usual[e.wd][e.hour],
+                                                             ps: sureSouth(t, p, kept, lead, shrink)};
   });
   return days.slice(0, 7);
 }
@@ -519,7 +561,10 @@ function drawFcBlocks() {
     const hs = d.hours.slice(a, b).filter(Boolean);
     // "from" only when the block's first hour is gone (already over); a block cut short at the
     // end -- the forecast's last day, an hour short in the week the clocks go back -- starts on time
-    return hs.length ? {exp: hs.reduce((s, x) => s + x.exp, 0), from: d.hours[a] ? null : hs[0].t} : null;
+    // the block's chance of landing south: its hours', weighted by Dulles's usual landings in each
+    const w = hs.reduce((s, x) => s + x.w, 0);
+    return hs.length ? {exp: hs.reduce((s, x) => s + x.exp, 0), from: d.hours[a] ? null : hs[0].t,
+      ps: w ? hs.reduce((s, x) => s + x.w * x.ps, 0) / w : hs.reduce((s, x) => s + x.ps, 0) / hs.length} : null;
   }));
   const top = Math.max(1, ...sums.flat().filter(Boolean).map(x => x.exp));
   const tb = document.getElementById('fc-blocks'); tb.innerHTML = '';
@@ -532,7 +577,7 @@ function drawFcBlocks() {
       // a block already part over says so on the chip, not only on hover (10-24)
       const from = x.from ? `<small>from ${hourSpan(et(x.from).hour).split('–')[0]}</small>` : '';
       return `<td><span class="chip" style="background:rgb(${c.join(',')});color:${textOn(c)}"` +
-        `>${Math.round(x.exp)}${from}</span></td>`;
+        `>${Math.round(x.exp)}<small class="sure">${sureLabel(x.ps)}</small>${from}</span></td>`;
     }).join('');
     tr.onclick = () => { FCSEL = i; drawForecast(); };
     tb.appendChild(tr);
@@ -594,8 +639,9 @@ function fcText(r, hh) {
   return x ? `${dayLabel(FCDAYS[r], r)} ${hourSpan(hh)}: about ${Math.round(x.exp)} planes · wind from the ` +
     `${COMPASS[Math.round(x.dir / 22.5) % 16]} at ${Math.round(x.kt)} kt · ` + (x.kept
       ? `landing ${x.p ? 'south' : 'north'} assumed (${MODEL.now.flow === x.kept ? `Dulles landing ${MODEL.now.flow === 'S' ? 'south' : 'north'} ` +
-        (MODEL.now.quiet ? 'when last busy' : 'now') : `switching at ${MODEL.keep.restart_hour} AM for the wind ahead`})`
-      : `Dulles landing south ${Math.round(x.p * 100)}% likely`) : '';
+        (MODEL.now.quiet ? 'when last busy' : 'now') : `switching at ${MODEL.keep.restart_hour} AM for the wind ahead`}), ` +
+        `${Math.round(Math.max(x.ps, 1 - x.ps) * 100)}% sure`
+      : sureLabel(x.ps, true)) : '';
 }
 function fcShowPick() {
   const t = fcText(FCSEL, FCPICK);
@@ -703,7 +749,15 @@ async function loadForecast() {
     `${MODEL.keep.restart_hour} AM the morning starts the way the forecast wind will clearly favour over the next ` +
     `${MODEL.keep.look_h} hours, if it favours one (owner, 11-12: they may turn ahead of a coming wind change). Over the same ` +
     'weeks that took 1–12-hour-ahead hours from 89.8% to 90.6%, and 5–10 AM hours from 87.8% to 90.1%; small gains on ' +
-    '30 nights, checked again in January.' : '') : '');
+    '30 nights, checked again in January.' : '') : '') +
+    ' How sure it is (S 80%, N 95%): for hours kept the way Dulles is landing now, how often that call came true that ' +
+    `many hours ahead (Oct 13 – Dec 12: ${Math.round(KEEP_RIGHT[0] * 100)}% one hour ahead, ` +
+    `${Math.round(KEEP_RIGHT[KEEP_RIGHT.length - 1] * 100)}% at ${KEEP_RIGHT.length}); for hours left to the wind, how often ` +
+    'that wind went with that way, pulled towards 50/50 for days further ahead so that it matches how often the ' +
+    'Pi\'s own morning forecasts were right that many days ahead' + (MODEL.score && MODEL.score.direction ? ' (' +
+    MODEL.score.direction.filter(x => x.hours >= 24).map(x => `${x.lead ? x.lead + (x.lead > 1 ? ' days' : ' day') : 'same day'} ` +
+      `${Math.round(x.right * 100)}%`).join(', ') + ').' : '; there is no record yet, so the wind\'s odds are used as they are.') +
+    ' A block\'s figure is its hours\', weighted by Dulles\'s usual landings.';
   FCSEL = FCDAYS[0].hours.some(Boolean) ? 0 : 1;
   drawForecast();
 }
