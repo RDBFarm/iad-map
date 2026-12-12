@@ -429,6 +429,59 @@ class Pages(unittest.TestCase):
         self.assertLessEqual(pg.evaluate("document.documentElement.scrollWidth"), 1280)
         pg.close()
 
+    def test_farm_forecast_uses_the_ensemble_once_it_has_done_better(self):
+        # owner, 12-12: "the % chance ... should be much more based on expected wind direction rather than historical
+        # counts", "yes, build the ensemble-based chance"; and "if there isn't a way to improve the forecast for day 6
+        # we just don't include that day at all ... getting it to 60% would though"
+        with open(os.path.join(F.ROOT, "farm-model.json")) as f:
+            seed = json.load(f)
+        seed.pop("now", None)
+        tz = ZoneInfo("America/New_York")
+        day = datetime.date(2026, 12, 9)
+        noon = int(datetime.datetime.combine(day, datetime.time(12), tz).timestamp())
+        hrs = [noon - 12 * 3600 + 3600 * i for i in range(8 * 24)]
+        south = json.dumps({"hourly": {"time": hrs, "wind_speed_10m": [10] * len(hrs), "wind_direction_10m": [180] * len(hrs)}})
+        row = lambda lead, n, right, wind, sure: {"lead": lead, "hours": n, "right": right, "right_wind": wind, "sure": sure,
+                                                  "said_south": 0.4, "was_south": 0.4}
+        pi = dict(seed, ready=True, source="pi/farmcast.py",
+                  ens={"at": noon - 600, "models": ["ecmwf_ifs025", "ncep_gefs_seamless"], "min_hours": 72,
+                       "hours": {str(t): [0.2, 82] for t in hrs}},
+                  score={"days": 28, "forecasts": 29, "by_lead": [], "direction": [
+                      {"lead": l, "hours": 300, "right": 0.8, "said_south": 0.4, "was_south": 0.4} for l in range(7)],
+                         "ensemble": [row(1, 100, 0.85, 0.80, 0.84),    # better than the wind: used
+                                      row(2, 100, 0.70, 0.80, 0.70),    # worse: not used
+                                      row(3, 30, 0.90, 0.80, 0.90),     # too few hours yet
+                                      row(4, 100, 0.70, 0.60, 0.85),    # 15 points surer than it was: not used
+                                      row(5, 100, 0.58, 0.50, 0.60),    # neither way 60%: left off from here
+                                      row(6, 100, 0.70, 0.50, 0.70)]})
+        pg, errors = self.open("busy.html", data=self.site_url + "no-such-branch/",
+                               fulfil={"farm-model.json?t=": json.dumps(pi), "api.open-meteo.com": south}, clock=noon + 60)
+        self.assertEqual(errors, [])
+        self.assertEqual(pg.evaluate("FCDAYS.length"), 5, "today and 4 days; days 5 and 6 left off")
+        self.assertEqual(len(pg.query_selector_all("#fc-blocks tr")), 5)
+        x = pg.evaluate("[1, 2, 3, 4].map(r => FCDAYS[r].hours[15]).map(x => [x.ps, x.runs])")
+        self.assertEqual(x[0], [0.2, 82], "tomorrow: the runs' chance")
+        for ps, runs in x[1:]:
+            self.assertIsNone(runs)
+            self.assertGreater(ps, 0.5, "the wind rule (a south wind) where the runs haven't earned it")
+        self.assertEqual(pg.evaluate("fcText(1, 15)").split(" \u00b7 ")[-1], "Dulles landing north, 80% sure (from 82 forecast runs)")
+        self.assertIn("N 80%", pg.inner_text("#fc-blocks tr:nth-child(2)"))
+        ens = pg.inner_text("#fc-ens")
+        self.assertIn("How sure comes from how many of 82 forecast runs agree for Thu;", ens)
+        self.assertIn("Days from 5 days ahead on are left off: neither way has been right 60% of hours that far out (runs 58%, wind 50%).", ens)
+        self.assertIn("right 85% of hours tomorrow (wind 80%)", ens)
+        self.assertIn("ECMWF", pg.evaluate("document.getElementById('fc-about').textContent"))
+        pg.close()
+        # before the runs have a record: every day shown, the wind rule throughout, and the page says what is being checked
+        pi["score"]["ensemble"] = [row(l, 10, 0.5, 0.8, 0.9) for l in range(7)]
+        pg, errors = self.open("busy.html", data=self.site_url + "no-such-branch/",
+                               fulfil={"farm-model.json?t=": json.dumps(pi), "api.open-meteo.com": south}, clock=noon + 60)
+        self.assertEqual(errors, [])
+        self.assertEqual(pg.evaluate("FCDAYS.length"), 7)
+        self.assertEqual(pg.evaluate("FCDAYS.flatMap(d => d.hours.filter(Boolean)).filter(x => x.runs).length"), 0)
+        self.assertIn("is being checked (10 of 72 hours scored for tomorrow)", pg.inner_text("#fc-ens"))
+        pg.close()
+
     def test_farm_forecast_falls_back_to_the_weather_service(self):
         # 11-12: the forecast went blank. Open-Meteo answers "Daily API request limit exceeded" (429, no CORS
         # header, so the browser sees only a failed load) to an address many people share. The National

@@ -18,13 +18,15 @@ def wx_for(hours, deg=180, kt=10):
 
 
 class Fetches:
-    """Stands in for the network: Open-Meteo answers with `om`, the archive with `iem`."""
-    def __init__(self, om=None, iem=None):
-        self.om, self.iem, self.calls = om, iem, []
+    """Stands in for the network: Open-Meteo answers with `om`, its ensembles with `ens` (model name -> body),
+    the archive with `iem`."""
+    def __init__(self, om=None, iem=None, ens=None):
+        self.om, self.iem, self.ens, self.calls = om, iem, ens or {}, []
 
     def __call__(self, url, timeout=30):
         self.calls.append(url)
-        body = self.om if "open-meteo" in url else self.iem
+        body = (self.ens.get(url.rsplit("=", 1)[1]) if "ensemble-api" in url else
+                self.om if "open-meteo" in url else self.iem)
         if body is None:
             raise OSError("no network in the tests")
         return body
@@ -187,10 +189,10 @@ class FarmForecast(unittest.TestCase):
         net = Fetches(om=json.dumps({"hourly": {"time": times, "wind_speed_10m": [10] * len(times),
                                                  "wind_direction_10m": [180] * len(times)}}))
         C.update(self.work, at(2026, 10, 20, 5, 50), state, [], [], net)
-        self.assertFalse([u for u in net.calls if "open-meteo" in u], "not before 6 AM")
+        self.assertFalse([u for u in net.calls if "//api.open-meteo.com" in u], "not before 6 AM")
         C.update(self.work, at(2026, 10, 20, 6, 10), state, [], [], net)
         C.update(self.work, at(2026, 10, 20, 9, 10), state, [], [], net)
-        self.assertEqual(len([u for u in net.calls if "open-meteo" in u]), 1, "once a day")
+        self.assertEqual(len([u for u in net.calls if "//api.open-meteo.com" in u]), 1, "once a day")
         with open(os.path.join(state, "state.json")) as f:
             kept = json.load(f)["forecasts"]["2026-10-20"]
         hours = {int(h): v for h, v in kept["hours"].items()}
@@ -202,6 +204,71 @@ class FarmForecast(unittest.TestCase):
         self.assertAlmostEqual(hours[at(2026, 10, 21, 15)][2], 4 * m["share"]["S"], places=3)   # south wind: p = 1
         self.assertEqual(hours[at(2026, 10, 21, 15)][3], 1.0, "the chance of landing south is kept too")
         self.assertEqual(m["score"]["forecasts"], 1)
+
+    def test_ensemble_chance(self):
+        # owner, 12-12: "the % chance of a planes flying direction should be much more based on expected wind
+        # direction rather than historical counts". Each run's wind goes through the wind rule's link, averaged.
+        start = at(2026, 12, 14)
+        state = os.path.join(self.tmp, "fc")
+        ready_state(state, start)
+        busy_json(os.path.join(self.work, "busy.json"), datetime.date(2026, 11, 14))
+        times = [start + 3600 * i for i in range(7 * 24)]
+        om = json.dumps({"hourly": {"time": times, "wind_speed_10m": [10] * len(times), "wind_direction_10m": [180] * len(times)}})
+        def ens(n_south, n, gap=None):
+            # n runs: the first n_south blow from the south at 10 kt, the rest from the north; run 2 misses hour `gap`
+            hr = {"time": times}
+            for i in range(n):
+                tail = "" if i == 0 else f"_member{i:02d}"
+                hr["wind_speed_10m" + tail] = [None if (i == 2 and t == gap) else 10 for t in times]
+                hr["wind_direction_10m" + tail] = [180 if i < n_south else 0] * len(times)
+            return json.dumps({"hourly": hr})
+        net = Fetches(om=om, ens={"ecmwf_ifs025": ens(40, 51, gap=times[30]), "ncep_gefs_seamless": ens(1, 31)})
+        C.update(self.work, at(2026, 12, 14, 6, 10), state, [], [], net)
+        with open(os.path.join(self.work, "farm-model.json")) as f:
+            m = json.load(f)
+        # the made-up record: wind from the south always landed south (p 1), from the north never (p 0)
+        e = m["ens"]
+        self.assertEqual(e["models"], ["ecmwf_ifs025", "ncep_gefs_seamless"])
+        self.assertEqual(e["hours"][str(times[40])], [round(41 / 82, 3), 82])
+        self.assertEqual(e["hours"][str(times[30])], [round(40 / 81, 3), 81], "a run missing an hour is left out of it")
+        self.assertNotIn(str(times[0]), e["hours"], "hours already over are not published")
+        with open(os.path.join(state, "state.json")) as f:
+            kept = json.load(f)["forecasts"]["2026-12-14"]["hours"]
+        self.assertEqual(kept[str(times[40])][4], round(41 / 82, 3), "kept with the morning's forecast")
+        n = len([u for u in net.calls if "ensemble-api" in u])
+        self.assertEqual(n, 2, "both ensembles, each on its own")
+        C.update(self.work, at(2026, 12, 14, 9), state, [], [], net)
+        self.assertEqual(len([u for u in net.calls if "ensemble-api" in u]), 2, "not again within 6 hours")
+        net.ens = {"ncep_gefs_seamless": ens(31, 31)}                    # ECMWF fails: GEFS alone
+        C.update(self.work, at(2026, 12, 14, 12, 20), state, [], [], net)
+        with open(os.path.join(self.work, "farm-model.json")) as f:
+            e = json.load(f)["ens"]
+        self.assertEqual(e["models"], ["ncep_gefs_seamless"])
+        self.assertEqual(e["hours"][str(times[40])], [1.0, 31])
+        net.ens = {}                                                         # neither: the last one stays up
+        C.update(self.work, at(2026, 12, 14, 18, 30), state, [], [], net)
+        with open(os.path.join(self.work, "farm-model.json")) as f:
+            self.assertEqual(json.load(f)["ens"]["models"], ["ncep_gefs_seamless"])
+        C.update(self.work, at(2026, 12, 14, 19), state, [], [], net)
+        self.assertEqual(len([u for u in net.calls if "ensemble-api" in u]), 6, "a failed fetch waits an hour")
+
+    def test_ensemble_scored_beside_the_wind_rule(self):
+        issued = datetime.date(2026, 12, 14)
+        h0 = at(2026, 12, 14, 6)
+        # [deg, kt, planes, the wind rule's chance, the ensemble's]
+        kept = {h0: [0, 3, 1.0, 0.3, 0.9], h0 + 3600: [0, 3, 1.0, 0.3, 0.8], h0 + 7200: [0, 3, 1.0, 0.3, 0.2],
+                h0 + 6 * 86400: [0, 3, 1.0, 0.4, 0.95], h0 + 6 * 86400 + 3600: [0, 3, 1.0, 0.4, None]}
+        forecasts = {issued.isoformat(): {"issued": h0 + 300, "hours": {str(h): v for h, v in kept.items()}}}
+        records = {h0: ["S", 9, 7, 0], h0 + 3600: ["S", 9, 7, 0], h0 + 7200: ["N", 9, 0, 0],
+                   h0 + 6 * 86400: ["S", 9, 7, 0], h0 + 6 * 86400 + 3600: ["S", 9, 7, 0]}
+        s = C.score(forecasts, records, at(2026, 12, 21))
+        e = {x["lead"]: x for x in s["ensemble"]}
+        self.assertEqual(e[0], {"lead": 0, "hours": 3, "right": 1.0, "right_wind": 0.333, "sure": 0.833,
+                                "said_south": 0.633, "was_south": 0.667})
+        self.assertEqual(e[6]["hours"], 1, "an hour kept without the ensemble is left out of its record")
+        self.assertEqual({x["from"]: (x["hours"], x["was_south"]) for x in s["ens_calibration"]},
+                         {0.2: (1, 0.0), 0.8: (1, 1.0), 0.9: (2, 1.0)})
+        self.assertEqual({x["lead"]: x["hours"] for x in s["direction"]}, {0: 3, 6: 2}, "the wind rule's own record as before")
 
     def test_record_by_days_ahead(self):
         issued = datetime.date(2026, 10, 20)

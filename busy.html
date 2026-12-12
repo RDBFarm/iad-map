@@ -104,6 +104,7 @@
       <tbody id="fc-blocks"></tbody>
     </table></div>
     <div class="note" id="fc-sure" style="margin-top:6px">S 80% = 80% sure Dulles will be landing to the south, so planes come in over the farm; N = landing to the north, so they don't come this way. 50/50 = can't tell yet.</div>
+    <div class="note" id="fc-ens" style="margin-top:6px"></div>
     <div class="note" id="fc-record" style="margin-top:6px"></div>
     <h3>Hour by hour</h3>
     <div class="note">Brighter is more planes. Tap a day to chart it.</div>
@@ -438,6 +439,7 @@ function fromNws(j) {
 const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const BLOCKS = [[0, 6], [6, 12], [12, 18], [18, 24]];
 const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+let ENS = null;   // ensPlan(): which days use the ensemble's chance, how many days are shown
 let MODEL = null, FCDAYS = null, FCSEL = 0, FCPICK = null;   // FCPICK: the hour tapped, on day FCSEL
 // Eastern time whatever the viewer's own zone
 const ET = new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York', year: 'numeric', month: '2-digit',
@@ -527,6 +529,26 @@ function sureSouth(t, p, kept, lead, shrink) {
   const cap = KEEP_RIGHT[0];
   return Math.max(1 - cap, Math.min(cap, 0.5 + (p - 0.5) * shrink(lead)));
 }
+// How sure, from the forecast's own spread (owner, 12-12: "the % chance ... should be much more based on expected
+// wind direction rather than historical counts"): the Pi averages every ensemble run's wind through the same
+// wind-to-landing link (farm-model.json "ens"; pi/farmcast.py ens_chance). A lead uses it once the Pi has scored
+// ens.min_hours of its hours there, it has been right at least as often as the wind rule on the same hours, and it
+// was not more than 10 points surer than it turned out to be. From the first lead (1+) where it has that record and
+// neither way was right 60% of hours, the days are left off (owner, 12-12: "if there isn't a way to improve the
+// forecast for day 6 we just don't include that day at all ... getting it to 60% would though").
+const ENS_OVERSURE = 0.10, DAY_FLOOR = 0.60;
+function ensPlan() {
+  const e = MODEL.ens, rows = (MODEL.score && MODEL.score.ensemble) || [], min = e ? e.min_hours : Infinity;
+  const plan = {use: [], days: 7, runs: 0, rows};
+  if (!e) return plan;
+  plan.runs = Math.max(0, ...Object.values(e.hours).map(v => v[1]));
+  for (let lead = 0; lead < 7; lead++) {
+    const r = rows.find(x => x.lead === lead), proven = r && r.hours >= min;
+    plan.use[lead] = !!(proven && r.right >= r.right_wind && r.sure - r.right <= ENS_OVERSURE);
+    if (lead >= 1 && proven && Math.max(r.right, r.right_wind) < DAY_FLOOR && plan.days === 7) plan.days = lead;
+  }
+  return plan;
+}
 // "S 80%": landing south, 80% sure; "50/50" when it can't tell
 function sureLabel(ps, long) {
   const c = Math.round(Math.max(ps, 1 - ps) * 100);
@@ -538,7 +560,8 @@ function buildForecast(om) {
   const hr = om.hourly, now = Date.now() / 1000, usual = usualLandings(), days = [], winds = new Map();
   hr.time.forEach((t, i) => { if (hr.wind_direction_10m[i] != null && hr.wind_speed_10m[i] != null)
     winds.set(t, [hr.wind_direction_10m[i], hr.wind_speed_10m[i]]); });
-  const windAt = t => winds.get(t), shrink = leadShrink(), today = Date.parse(et(now).date);
+  const windAt = t => winds.get(t), shrink = leadShrink(), today = Date.parse(et(now).date), plan = ENS = ensPlan();
+  const cap = KEEP_RIGHT[0];
   hr.time.forEach((t, i) => {
     const e = et(t);
     let d = days.find(x => x.date === e.date);
@@ -548,10 +571,11 @@ function buildForecast(om) {
     const p = pSouthAt(t, dir, kt, now, windAt), exp = usual[e.wd][e.hour] * (p * MODEL.share.S + (1 - p) * MODEL.share.N);
     const prev = d.hours[e.hour];          // the hour that happens twice when the clocks go back
     const kept = keptFlow(t, now, windAt), lead = Math.round((Date.parse(e.date) - today) / 864e5);
+    const en = !kept && plan.use[lead] && MODEL.ens.hours[t];
     d.hours[e.hour] = prev ? {...prev, exp: prev.exp + exp} : {t, exp, p, dir, kt, kept, w: usual[e.wd][e.hour],
-                                                             ps: sureSouth(t, p, kept, lead, shrink)};
+      ps: en ? Math.max(1 - cap, Math.min(cap, en[0])) : sureSouth(t, p, kept, lead, shrink), runs: en ? en[1] : null};
   });
-  return days.slice(0, 7);
+  return days.slice(0, plan.days);
 }
 const dayLabel = (d, i) => (i === 0 ? 'Today' : WD[d.wd]) + ' ' + fmtDay(d.date).replace(/^\w+ /, '');
 const textOn = c => (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) > 140 ? '#111' : '#fff';
@@ -641,7 +665,7 @@ function fcText(r, hh) {
       ? `landing ${x.p ? 'south' : 'north'} assumed (${MODEL.now.flow === x.kept ? `Dulles landing ${MODEL.now.flow === 'S' ? 'south' : 'north'} ` +
         (MODEL.now.quiet ? 'when last busy' : 'now') : `switching at ${MODEL.keep.restart_hour} AM for the wind ahead`}), ` +
         `${Math.round(Math.max(x.ps, 1 - x.ps) * 100)}% sure`
-      : sureLabel(x.ps, true)) : '';
+      : sureLabel(x.ps, true) + (x.runs ? ` (from ${x.runs} forecast runs)` : '')) : '';
 }
 function fcShowPick() {
   const t = fcText(FCSEL, FCPICK);
@@ -683,6 +707,24 @@ function recordText(pi) {
   return `How it has done (last ${pi.score.days} days): 6-hour blocks forecast ${parts.join('; ')}. ` +
     `A typical block had ${pick[0].median_actual}.` + directionText(pi.score.direction, name);
 }
+// Where the ensemble's chance stands: which days use it, what it has to show first, which days are left off
+function ensText() {
+  if (!ENS || !MODEL.ens) return '';
+  const r = ENS.rows, min = MODEL.ens.min_hours, pct = x => Math.round(x * 100) + '%';
+  const name = l => l === 0 ? 'today' : l === 1 ? 'tomorrow' : `${l} days ahead`;
+  const used = FCDAYS.map((d, i) => ENS.use[i] ? dayLabel(d, i).split(' ')[0] : null).filter(Boolean);
+  let t = used.length ? `How sure comes from how many of ${ENS.runs} forecast runs agree for ${used.join(', ')}; ` +
+    'the other days from the wind forecast and how often it has been right that far ahead.'
+    : `A second way of saying how sure, counting how many of ${ENS.runs} forecast runs agree, is being checked ` +
+      `(${(r.find(x => x.lead === 1) || {hours: 0}).hours} of ${min} hours scored for tomorrow); it takes over a day ahead once it has done at least as well.`;
+  const rec = [1, 3, 5, 6].map(l => r.find(x => x.lead === l && x.hours >= 24)).filter(Boolean);
+  if (rec.length) t += ' Counting runs, right ' + rec.map(x => `${pct(x.right)} of hours ${name(x.lead)} (wind ${pct(x.right_wind)})`).join('; ') + '.';
+  const cut = r.find(x => x.lead === ENS.days);
+  if (ENS.days < 7 && cut)
+    t += ` Days from ${name(ENS.days)} on are left off: neither way has been right 60% of hours that far out ` +
+      `(runs ${pct(cut.right)}, wind ${pct(cut.right_wind)}).`;
+  return t;
+}
 // Which way it expected Dulles to land against the way it did (owner, 11-20: "are you keeping track of what
 // was expected and what actually happened?"), from the Pi's score.direction: hours with a clear direction.
 function directionText(dir, name) {
@@ -712,6 +754,7 @@ async function loadForecast() {
   if (!wind) { note.textContent = 'The wind forecast could not be loaded (Open-Meteo: ' + why + '). Try again later.'; return; }
   FCDAYS = buildForecast(wind);
   document.getElementById('fc-record').textContent = recordText(PI);
+  document.getElementById('fc-ens').textContent = ensText();
   const kf = keptFlow(Date.now() / 1000, Date.now() / 1000), n = MODEL.now;
   const way = f => f === 'S' ? 'south' : 'north';
   document.getElementById('fc-now').textContent = kf ? (n.quiet
@@ -757,7 +800,13 @@ async function loadForecast() {
     'Pi\'s own morning forecasts were right that many days ahead' + (MODEL.score && MODEL.score.direction ? ' (' +
     MODEL.score.direction.filter(x => x.hours >= 24).map(x => `${x.lead ? x.lead + (x.lead > 1 ? ' days' : ' day') : 'same day'} ` +
       `${Math.round(x.right * 100)}%`).join(', ') + ').' : '; there is no record yet, so the wind\'s odds are used as they are.') +
-    ' A block\'s figure is its hours\', weighted by Dulles\'s usual landings.';
+    ' A block\'s figure is its hours\', weighted by Dulles\'s usual landings.' +
+    (MODEL.ens ? ` The second way, like a rain chance: the Pi fetches ${MODEL.ens.models.length > 1 ? 'two sets' : 'a set'} of ` +
+      'forecasts run many times from slightly different starts (ECMWF\'s 51 runs and NOAA\'s 31, through Open-Meteo), ' +
+      'every 6 hours, and for each hour averages what each run\'s wind says about which way Dulles lands. Runs that agree ' +
+      'make it sure even days ahead; runs that disagree make it about 50/50. A day ahead uses it once it has been checked on ' +
+      `${MODEL.ens.min_hours} hours that far out, was right at least as often as the wind forecast on the same hours, ` +
+      'and was not more than 10 points surer than it turned out. Days where neither way has been right 60% of the time are left off.' : '');
   FCSEL = FCDAYS[0].hours.some(Boolean) ? 0 : 1;
   drawForecast();
 }

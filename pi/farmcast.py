@@ -51,6 +51,20 @@ from it, if it favours one. Over the same 30 days, as computed here hour by hour
 (5-10 AM hours 87.8 / 89.4 / 90.1%). 26 of 30 nights kept the evening direction
 into the morning; on Nov 10 and 11 Dulles turned at 6 AM with the wind changing
 3-5 hours later. Small margins on 30 nights: reassessed in January (scheduled).
+
+How sure, from the forecast's own spread (owner, 12-12: "the % chance of a planes flying direction should be much
+more based on expected wind direction rather than historical counts", then "yes, build the ensemble-based
+chance"). Weather services give a rain chance by running a forecast many times from slightly different starts and
+counting how many runs bring rain. Open-Meteo publishes those runs for the wind: ECMWF's ensemble (51 runs) and
+NOAA's GEFS (31). Every ENS_EVERY_S the Pi fetches both (ENS_URLS, each on its own so one failing doesn't lose the
+other) and, for each hour, passes every run's wind through the same wind-to-landing link as the forecast
+(p_south: how often Dulles landed south in that wind) and averages them: ens_chance(). Runs that agree on a clear
+wind give a sure answer even 6 days out; runs that disagree give about 50/50. Published as farm-model.json "ens";
+kept with each morning's forecast (a fifth value per hour) and scored beside the wind rule on the same hours
+(score()'s "ensemble"). busy.html uses it for a lead once it has ENS_MIN_HOURS scored there and has done at
+least as well as the wind rule and is not overconfident; it leaves off the days from the first lead where neither
+way is right 60% of hours (owner, 12-12: "if there isn't a way to improve the forecast for day 6 we just don't
+include that day at all ... getting it to 60% would though").
 """
 import bisect, calendar, collections, csv, datetime, io, json, math, os, statistics, time, urllib.request
 from zoneinfo import ZoneInfo
@@ -80,6 +94,12 @@ VERSION = 1
 OM_URL = ("https://api.open-meteo.com/v1/forecast?latitude=38.9445&longitude=-77.4558"
           "&hourly=wind_speed_10m,wind_direction_10m&wind_speed_unit=kn&timezone=America%2FNew_York"
           "&timeformat=unixtime&forecast_days=7")
+ENS_BASE = ("https://ensemble-api.open-meteo.com/v1/ensemble?latitude=38.9445&longitude=-77.4558"
+            "&hourly=wind_speed_10m,wind_direction_10m&wind_speed_unit=kn&timeformat=unixtime&forecast_days=7&models=")
+ENS_URLS = [ENS_BASE + "ecmwf_ifs025", ENS_BASE + "ncep_gefs_seamless"]   # 51 and 31 runs, checked 12-12
+ENS_EVERY_S = 6 * 3600     # both ensembles are run every 6 hours
+ENS_RETRY_S = 3600         # after a failed fetch
+ENS_MIN_HOURS = 72         # busy.html: scored hours a lead needs before the ensemble is used for it
 IEM_URL = ("https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?station=IAD&data=drct&data=sknt"
            "&year1={a.year}&month1={a.month}&day1={a.day}&year2={b.year}&month2={b.month}&day2={b.day}"
            "&tz=Etc/UTC&format=onlycomma&latlon=no&missing=M&report_type=3&report_type=4")
@@ -369,6 +389,41 @@ def predict(m, busy_data, om, now):
     return out
 
 
+def ens_runs(body):
+    """{hour: [(degrees, knots), ...]}: every run's wind in one Open-Meteo ensemble answer. Each run is a pair
+    of keys with the same ending (wind_speed_10m_member07 / wind_direction_10m_member07; the control has none);
+    a run missing an hour is left out of that hour."""
+    hr, out = body["hourly"], collections.defaultdict(list)
+    for key, speeds in hr.items():
+        if not key.startswith("wind_speed_10m"):
+            continue
+        dirs = hr.get("wind_direction_10m" + key[len("wind_speed_10m"):])
+        if not dirs:
+            continue
+        for t, d, k in zip(hr["time"], dirs, speeds):
+            if d is not None and k is not None:
+                out[int(t)].append((d, k))
+    return out
+
+
+def ens_chance(m, runs):
+    """{hour: [chance of landing south, runs]}: each run's wind through the wind rule's link, averaged."""
+    return {t: [round(sum(p_south(m, d, k) for d, k in ws) / len(ws), 3), len(ws)] for t, ws in runs.items() if ws}
+
+
+def fetch_ens(m, fetch):
+    """Both ensembles, merged; whichever answered. {} if neither did."""
+    runs, models = collections.defaultdict(list), []
+    for url in ENS_URLS:
+        try:
+            for t, ws in ens_runs(json.loads(fetch(url, 60))).items():
+                runs[t] += ws
+            models.append(url.rsplit("=", 1)[1])
+        except Exception as e:
+            print("farmcast: no ensemble from", url.rsplit("=", 1)[1], "this time:", e, flush=True)
+    return {"models": models, "hours": ens_chance(m, runs)} if runs else {}
+
+
 def block_hours(day, b):
     """Epoch hours in 6-hour block b (0-3) of a local date: 5 to 7 of them on clock-change days."""
     start = datetime.datetime(day.year, day.month, day.day, b * 6, tzinfo=LOCAL)
@@ -388,6 +443,8 @@ def score(forecasts, records, now, days=SCORE_DAYS):
     since = local(now).date() - datetime.timedelta(days=days)
     pairs = collections.defaultdict(list)
     ways = collections.defaultdict(list)      # lead -> [(chance of south, landed south)]
+    ens = collections.defaultdict(list)       # lead -> [(ensemble's chance, the wind rule's, landed south)]
+    cal = collections.defaultdict(list)       # the ensemble's chance, in tenths -> [landed south]
     kept = 0
     for issued, f in forecasts.items():
         issued_day = datetime.date.fromisoformat(issued)
@@ -398,6 +455,9 @@ def score(forecasts, records, now, days=SCORE_DAYS):
         for h, v in hours.items():
             if len(v) > 3 and h in records and records[h][0] in ("S", "N"):
                 ways[(local(h).date() - issued_day).days].append((v[3], records[h][0] == "S"))
+                if len(v) > 4 and v[4] is not None:
+                    ens[(local(h).date() - issued_day).days].append((v[4], v[3], records[h][0] == "S"))
+                    cal[min(9, int(v[4] * 10))].append(records[h][0] == "S")
         for day, b in {(local(h).date(), local(h).hour // 6) for h in hours}:
             want = block_hours(day, b)
             if all(h in hours and h in records for h in want):
@@ -410,10 +470,26 @@ def score(forecasts, records, now, days=SCORE_DAYS):
         for lead in sorted(pairs)],
         "direction": [
         {"lead": lead, "hours": len(ways[lead]),
-         "right": round(sum(1 if (p > 0.5) == s and p != 0.5 else 0.5 if p == 0.5 else 0 for p, s in ways[lead]) / len(ways[lead]), 3),
+         "right": hit(ways[lead]),
          "said_south": round(sum(p for p, _ in ways[lead]) / len(ways[lead]), 3),
          "was_south": round(sum(s for _, s in ways[lead]) / len(ways[lead]), 3)}
-        for lead in sorted(ways)]}
+        for lead in sorted(ways)],
+        # the ensemble's chance and the wind rule's on the same hours; "sure": how sure it said it was on average
+        "ensemble": [
+        {"lead": lead, "hours": len(ens[lead]),
+         "right": hit([(e, s) for e, _, s in ens[lead]]), "right_wind": hit([(w, s) for _, w, s in ens[lead]]),
+         "sure": round(sum(max(e, 1 - e) for e, _, _ in ens[lead]) / len(ens[lead]), 3),
+         "said_south": round(sum(e for e, _, _ in ens[lead]) / len(ens[lead]), 3),
+         "was_south": round(sum(s for _, _, s in ens[lead]) / len(ens[lead]), 3)}
+        for lead in sorted(ens)],
+        # is it honest: when it said 70-80% south, how often did Dulles land south
+        "ens_calibration": [{"from": b / 10, "to": (b + 1) / 10, "hours": len(cal[b]),
+                             "was_south": round(sum(cal[b]) / len(cal[b]), 3)} for b in sorted(cal)]}
+
+
+def hit(pairs):
+    """Share of (chance of south, landed south) where the lean was right; exactly 0.5 counts half."""
+    return round(sum(1 if (p > 0.5) == s and p != 0.5 else 0.5 if p == 0.5 else 0 for p, s in pairs) / len(pairs), 3)
 
 
 # ---- on the Pi, from publish.py
@@ -491,14 +567,27 @@ def update(work_dir, now, state_dir, final, wx, fetch=get, budget_s=BUDGET_S, no
         m["now"] = carried(now_flow, st)
     lt = local(now)
     today = lt.date().isoformat()
-    if lt.hour >= MORNING_HOUR and today not in st["forecasts"] and m["ready"]:
+    morning = lt.hour >= MORNING_HOUR and today not in st["forecasts"] and m["ready"]
+    # the ensemble: every ENS_EVERY_S, and fresh for the morning's kept forecast
+    e = st.get("ens") or {}
+    if m["ready"] and (morning or now - e.get("at", 0) >= ENS_EVERY_S) and now - st.get("ens_tried", 0) >= ENS_RETRY_S:
+        st["ens_tried"] = int(now)
+        got = fetch_ens(m, fetch)
+        if got:
+            e = st["ens"] = dict(got, at=int(now))
+    if e.get("hours"):
+        m["ens"] = {"at": e["at"], "models": e["models"], "min_hours": ENS_MIN_HOURS,
+                    "hours": {str(h): v for h, v in sorted(e["hours"].items(), key=lambda x: int(x[0])) if int(h) + 3600 > now}}
+    if morning:
         try:
             with open(os.path.join(work_dir, "busy.json")) as f:
                 busy_data = json.load(f)
             hrs = predict(m, busy_data, json.loads(fetch(OM_URL, 30)), now)
             if hrs:
-                st["forecasts"][today] = {"issued": int(now), "hours": {str(h): [d, k, round(e, 3), round(p, 3)]
-                                                                       for h, (d, k, e, p) in hrs.items()}}
+                eh = (st.get("ens") or {}).get("hours", {})
+                st["forecasts"][today] = {"issued": int(now), "hours": {
+                    str(h): [d, k, round(x, 3), round(p, 3), (eh.get(str(h)) or eh.get(h) or [None])[0]]
+                    for h, (d, k, x, p) in hrs.items()}}
         except Exception as e:
             print("farmcast: no forecast kept this time:", e, flush=True)
     oldest = (lt.date() - datetime.timedelta(days=KEEP_FORECAST_DAYS)).isoformat()
