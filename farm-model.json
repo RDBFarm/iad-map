@@ -38,12 +38,12 @@
   "N": 7.5
  },
  "hours": {
-  "counted": 1873,
+  "counted": 1874,
   "south": 505,
   "north": 1141,
-  "mixed": 57,
+  "mixed": 58,
   "unclear": 170,
-  "with_wind": 1871
+  "with_wind": 1872
  },
  "ready": true,
  "first": "2026-09-25",
@@ -75,10 +75,10 @@
  },
  "now": {
   "flow": "S",
-  "south": 15,
+  "south": 23,
   "north": 0,
-  "landings": 18,
-  "at": 1797105607
+  "landings": 25,
+  "at": 1797106508
  },
  "ens": {
   "at": 1797093905,
