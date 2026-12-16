@@ -1,0 +1,23 @@
+{
+ "title": "\ud83d\udea8 7700 SKW6071 (Sky West Aviation) CRJ2 \u2014 general emergency",
+ "body": "@RDBFarm \u2014 heard by the farm receiver at 2026-12-16 17:07:55 UTC.\n\n- **Squawk:** 7700 (general emergency)\n- **ADS-B emergency status:** general emergency\n- **Flight:** SKW6071 \u2014 Sky West Aviation (radio callsign SKYWEST)\n- **Aircraft:** registration N957SW, type CRJ2 (BOMBARDIER Regional Jet CRJ-200), ICAO AD504D\n- **Position:** 38.7120, -77.7945 \u2014 31 nm from the farm, bearing 211\u00b0\n- **Altitude:** 4,025 ft; **speed** 240 kt; **track** 114\u00b0\n\n[ADS-B Exchange](https://globe.adsbexchange.com/?icao=ad504d) \u00b7 [Farm receiver (farm network only)](http://192.168.1.190/tar1090/?icao=ad504d) \u00b7 [Live map](https://rdbfarm.github.io/iad-map/live.html)\n\n_Automatic alert from `pi/alerts.py`. A squawk can be set by mistake and corrected within seconds; this confirms only that the code was seen on 3 reads in a row._",
+ "event": {
+  "t": 1797440875,
+  "utc": "2026-12-16 17:07:55",
+  "hex": "ad504d",
+  "flight": "SKW6071",
+  "type": "CRJ2",
+  "code": "7700",
+  "emergency": "general",
+  "squawk": "7700",
+  "lat": 38.712021,
+  "lon": -77.794488,
+  "alt": 4025,
+  "gs": 239.5,
+  "track": 113.89,
+  "mlat": 0,
+  "dist_nm": 30.8,
+  "bearing": 210.8,
+  "pushed": true
+ }
+}
