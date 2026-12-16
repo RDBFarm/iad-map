@@ -1,0 +1,23 @@
+{
+ "title": "\ud83d\udea8 7700 GJS4510 (Gojet Airlines) CRJ7 \u2014 general emergency",
+ "body": "@RDBFarm \u2014 heard by the farm receiver at 2026-12-16 00:33:07 UTC.\n\n- **Squawk:** 7700 (general emergency)\n- **ADS-B emergency status:** general emergency\n- **Flight:** GJS4510 \u2014 Gojet Airlines (radio callsign LINDBERGH)\n- **Aircraft:** registration N564GJ, type CRJ7 (BOMBARDIER Regional Jet CRJ-700), ICAO A73665\n- **Position:** 38.8152, -77.7982 \u2014 26 nm from the farm, bearing 218\u00b0\n- **Altitude:** 11,175 ft; **speed** 264 kt; **track** 245\u00b0\n\n[ADS-B Exchange](https://globe.adsbexchange.com/?icao=a73665) \u00b7 [Farm receiver (farm network only)](http://192.168.1.190/tar1090/?icao=a73665) \u00b7 [Live map](https://rdbfarm.github.io/iad-map/live.html)\n\n_Automatic alert from `pi/alerts.py`. A squawk can be set by mistake and corrected within seconds; this confirms only that the code was seen on 3 reads in a row._",
+ "event": {
+  "t": 1797381187,
+  "utc": "2026-12-16 00:33:07",
+  "hex": "a73665",
+  "flight": "GJS4510",
+  "type": "CRJ7",
+  "code": "7700",
+  "emergency": "general",
+  "squawk": "7700",
+  "lat": 38.815209,
+  "lon": -77.798157,
+  "alt": 11175,
+  "gs": 264.0,
+  "track": 245.38,
+  "mlat": 0,
+  "dist_nm": 25.7,
+  "bearing": 218.2,
+  "pushed": true
+ }
+}
