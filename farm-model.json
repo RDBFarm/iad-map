@@ -76,9 +76,9 @@
  "now": {
   "flow": "N",
   "south": 0,
-  "north": 11,
-  "landings": 11,
-  "at": 1797678904
+  "north": 8,
+  "landings": 8,
+  "at": 1797679805
  },
  "ens": {
   "at": 1797678011,
