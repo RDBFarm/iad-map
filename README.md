@@ -55,6 +55,11 @@ of planes over the farm for the next 7 days, from Open-Meteo's wind forecast
 for Dulles and numbers the Pi keeps up to date from every hour it has counted
 (`pi/farmcast.py`). The Pi also keeps each morning's forecast and checks it
 once the day is over; the page shows how it has done.
+The Pi also saves the FAA's airport delay status (ground stops, ground delays,
+arrival and departure delays and their reasons, for every US airport) whenever
+it changes (`pi/faa.py`), and publishes the last 30 days under `faa/` on
+`live-data`, for measuring whether weather delays here or elsewhere change
+how many planes land at Dulles.
 `flights.html` is the same map without anything about the farm, built from
 `live.html` by `tools/make_public.py` (never edit it by hand).
 Tapping a dot on any route opens the same card for that aircraft. The panel

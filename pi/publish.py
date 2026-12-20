@@ -46,6 +46,7 @@ from zoneinfo import ZoneInfo
 
 import aircraft_lookup
 import busy
+import faa
 import farm
 import farmcast
 import heatmap
@@ -1023,6 +1024,19 @@ def update_busy(final, now):
         print("publish: busy times failed:", e, flush=True)
 
 
+def update_faa(index, now):
+    """The FAA's airport delay status (faa.py): saved when it changes, the last 30
+    days published under faa/, the status now in live.json. Never stops the map."""
+    state = os.path.join(os.path.dirname(DB_PATH), "faa")
+    try:
+        cur = faa.update(state, now)
+        if cur is not None:
+            index["faa"] = {"t": int(now), "update": cur["update"], "status": cur["status"]}
+        faa.publish(state, WORK_DIR, now)
+    except Exception as e:
+        print("publish: FAA delay status failed:", e, flush=True)
+
+
 def update_farm_forecast(index, files, final, now, wx):
     """The farm forecast's numbers and the record of its kept forecasts (farmcast.py),
     after busy.json, which it reads; then the live map's over-the-farm figure
@@ -1097,6 +1111,7 @@ def main():
     update_wide_heat(index, index["meta"]["end"])
     update_busy(final, index["meta"]["end"])
     update_farm_forecast(index, files, final, index["meta"]["end"], wx)
+    update_faa(index, time.time())
     m = index["meta"]
     print(f"publish: {m['positions']} positions, {m['aircraft']} aircraft, "
           f"{m['mlat_positions']} MLAT positions, {m['aircraft_mlat_only']} aircraft seen only by MLAT, "
