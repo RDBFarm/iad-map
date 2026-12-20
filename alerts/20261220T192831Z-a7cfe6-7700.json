@@ -1,0 +1,23 @@
+{
+ "title": "\ud83d\udea8 7700 JIA5255 (Psa Airlines) CRJ9 \u2014 general emergency",
+ "body": "@RDBFarm \u2014 heard by the farm receiver at 2026-12-20 19:28:31 UTC.\n\n- **Squawk:** 7700 (general emergency)\n- **ADS-B emergency status:** general emergency\n- **Flight:** JIA5255 \u2014 Psa Airlines (radio callsign BLUE STREAK)\n- **Aircraft:** registration N602NN, type CRJ9 (BOMBARDIER Regional Jet CRJ-900), ICAO A7CFE6\n- **Position:** 37.6571, -78.7728 \u2014 109 nm from the farm, bearing 215\u00b0\n- **Altitude:** 26,000 ft; **speed** 386 kt; **track** 227\u00b0\n\n[ADS-B Exchange](https://globe.adsbexchange.com/?icao=a7cfe6) \u00b7 [Farm receiver (farm network only)](http://192.168.1.190/tar1090/?icao=a7cfe6) \u00b7 [Live map](https://rdbfarm.github.io/iad-map/live.html)\n\n_Automatic alert from `pi/alerts.py`. A squawk can be set by mistake and corrected within seconds; this confirms only that the code was seen on 3 reads in a row._",
+ "event": {
+  "t": 1797794911,
+  "utc": "2026-12-20 19:28:31",
+  "hex": "a7cfe6",
+  "flight": "JIA5255",
+  "type": "CRJ9",
+  "code": "7700",
+  "emergency": "general",
+  "squawk": "7700",
+  "lat": 37.657104,
+  "lon": -78.772849,
+  "alt": 26000,
+  "gs": 385.5,
+  "track": 226.58,
+  "mlat": 0,
+  "dist_nm": 109.0,
+  "bearing": 215.0,
+  "pushed": true
+ }
+}
