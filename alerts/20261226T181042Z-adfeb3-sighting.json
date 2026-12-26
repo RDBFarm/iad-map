@@ -1,0 +1,42 @@
+{
+ "title": "\ud83d\udc40 Doomsday plane (73-1676) coming into sight: closest in about 4 min, look NE, about 45\u00b0 up, 8 mi away",
+ "body": "@RDBFarm \u2014 Doomsday plane (73-1676, E-4B Nightwatch) is worth looking for from the farm (2026-12-26 18:10:42 UTC).\n\n- **At its closest** (in about 4 min): look NE (bearing 46\u00b0), about 45\u00b0 above the horizon, 8.1 miles away, about 30,540 ft up\n- **Right now:** NW (bearing 324\u00b0), 44.7 miles away, about 31,073 ft above the farm's ground, heading SE, 548 kt\n- **Callsign:** not broadcast; ICAO ADFEB3\n\n[ADS-B Exchange](https://globe.adsbexchange.com/?icao=adfeb3) \u00b7 [Farm receiver (farm network only)](http://192.168.1.190/tar1090/?icao=adfeb3) \u00b7 [Live map](https://rdbfarm.github.io/iad-map/live.html)\n\n_Automatic alert from `pi/alerts.py`, once per visit. Its path is projected straight ahead at its present course, speed and climb or descent; it alerts only when that path is in sight (within 12 miles, at least 5\u00b0 up) within 5 minutes for at least a minute. Those limits are estimates; a turn changes the path, and cloud isn't known._",
+ "event": {
+  "kind": "sighting",
+  "t": 1798308642,
+  "utc": "2026-12-26 18:10:42",
+  "hex": "adfeb3",
+  "flight": "",
+  "type": "B742",
+  "name": "Doomsday plane",
+  "reg": "73-1676",
+  "type_name": "E-4B Nightwatch",
+  "watched_flight": null,
+  "slant_mi": 44.7,
+  "horiz_mi": 44.3,
+  "bearing": 324,
+  "elev_deg": 8,
+  "agl": 31073,
+  "alt": 30975,
+  "closest": {
+   "in_s": 250,
+   "slant_mi": 8.1,
+   "horiz_mi": 5.7,
+   "bearing": 46,
+   "elev_deg": 45,
+   "agl": 30540
+  },
+  "in_sight_s": [
+   205,
+   300
+  ],
+  "gs": 548.3,
+  "track": 136.85,
+  "lat": 39.671305,
+  "lon": -77.94397,
+  "limit_mi": 12,
+  "visibility_mi": 10.0,
+  "mlat": 1,
+  "pushed": true
+ }
+}
