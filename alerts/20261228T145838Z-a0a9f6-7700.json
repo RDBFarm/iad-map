@@ -1,0 +1,23 @@
+{
+ "title": "\ud83d\udea8 7700 UCA4262 (Commutair) E45X \u2014 general emergency",
+ "body": "@RDBFarm \u2014 heard by the farm receiver at 2026-12-28 14:58:38 UTC.\n\n- **Squawk:** 7700 (general emergency)\n- **ADS-B emergency status:** general emergency\n- **Flight:** UCA4262 \u2014 Commutair (radio callsign COMMUTAIR)\n- **Aircraft:** registration N14186, type E45X (EMBRAER ERJ-145XR), ICAO A0A9F6\n- **Position:** 38.8470, -78.2393 \u2014 41 nm from the farm, bearing 244\u00b0\n- **Altitude:** 15,225 ft; **speed** 363 kt; **track** 246\u00b0\n\n[ADS-B Exchange](https://globe.adsbexchange.com/?icao=a0a9f6) \u00b7 [Farm receiver (farm network only)](http://192.168.1.190/tar1090/?icao=a0a9f6) \u00b7 [Live map](https://rdbfarm.github.io/iad-map/live.html)\n\n_Automatic alert from `pi/alerts.py`. A squawk can be set by mistake and corrected within seconds; this confirms only that the code was seen on 3 reads in a row._",
+ "event": {
+  "t": 1798469918,
+  "utc": "2026-12-28 14:58:38",
+  "hex": "a0a9f6",
+  "flight": "UCA4262",
+  "type": "E45X",
+  "code": "7700",
+  "emergency": "general",
+  "squawk": "7700",
+  "lat": 38.84697,
+  "lon": -78.239315,
+  "alt": 15225,
+  "gs": 362.6,
+  "track": 245.91,
+  "mlat": 0,
+  "dist_nm": 40.8,
+  "bearing": 243.6,
+  "pushed": true
+ }
+}
